@@ -1,0 +1,8 @@
+pandas
+numpy
+yfinance
+requests
+openpyxl
+lxml
+html5lib
+beautifulsoup4

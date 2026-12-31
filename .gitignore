@@ -1,0 +1,10 @@
+持股.csv
+持股紀錄.csv
+持股追蹤*
+price_cache.pkl
+daytrade_data/
+out/
+site/
+*.xlsx
+*_log.txt
+__pycache__/

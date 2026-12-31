@@ -1,0 +1,90 @@
+name: 每日股市儀表板
+on:
+  schedule:
+    - cron: "20 0 * * 1-5"    # 台灣 08:20（週一到週五）
+    - cron: "0 4 * * 1-5"     # 台灣 12:00 盤中更新持股與儀表板
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: daily
+  cancel-in-progress: false
+env:
+  TZ: Asia/Taipei
+  PUBLIC_SITE: "1"
+  PYTHONIOENCODING: utf-8
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 還原昨天的資料（推薦紀錄、模擬、股價快取）
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            price_cache.pkl
+            推薦紀錄.csv
+            歷史推薦.csv
+            股票清單.csv
+            持股紀錄.csv
+            當沖模擬紀錄.csv
+            daytrade_data
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+      - name: 寫入持股（存在 Secrets，不公開）
+        env:
+          HOLDINGS: ${{ secrets.HOLDINGS_CSV }}
+        run: printf '%s\n' "$HOLDINGS" > 持股.csv
+      - name: 跑程式
+        run: |
+          mkdir -p out
+          export OneDrive="$PWD/out"
+          H=$(date +%H)
+          if [ "$H" -lt 11 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            for f in backtest sim news holdings fundamentals daytrade; do
+              echo "::group::$f"; echo | python $f.py || true; echo "::endgroup::"
+            done
+          else
+            echo | python holdings.py || true
+          fi
+          echo | python dashboard.py || true
+      - name: 存今天的資料
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            price_cache.pkl
+            推薦紀錄.csv
+            歷史推薦.csv
+            股票清單.csv
+            持股紀錄.csv
+            當沖模擬紀錄.csv
+            daytrade_data
+          key: state-${{ github.run_id }}
+      - name: 整理網頁
+        run: |
+          mkdir -p site
+          cp 儀表板.html site/index.html
+          for f in 明日推薦_最新.txt 新聞影響_最新.txt 個股研究_最新.txt 當沖計畫_最新.txt 宏觀與技術_最新.txt; do
+            [ -f "out/飆股推薦/$f" ] && cp "out/飆股推薦/$f" site/ || true
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: run
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

@@ -37,10 +37,17 @@ COST = 0.001425 * 2 + 0.0015   # 手續費來回（未折扣）+ 當沖減半證
 # =======================================
 
 
-def http_json(url, timeout=30):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as r:
-        return json.loads(r.read().decode("utf-8"))
+def http_json(url, timeout=30, tries=3):
+    last = None
+    for k in range(tries):                 # 櫃買中心偶爾連不上，重試幾次
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            last = e
+            time.sleep(4 * (k + 1))
+    raise last
 
 
 def num(x):
@@ -66,6 +73,7 @@ def fetch_day(d):
     q = http_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?response=json&type=ALLBUT0999&date={D}")
     if q.get("stat") != "OK":
         return None
+    complete = True
     rows = []
     for t in q.get("tables", []):
         f = t.get("fields") or []
@@ -85,6 +93,7 @@ def fetch_day(d):
                          "開": num(r[ix["開盤"]]), "高": num(r[ix["最高"]]), "低": num(r[ix["最低"]]),
                          "收": num(r[ix["收盤"]]), "量": num(r[ix["成交股數"]]), "額": num(r[ix["成交金額(元)"]])})
     except Exception as e:
+        complete = False
         print(f"   ⚠️ 上櫃行情 {D} 抓不到：{e}")
     df = pd.DataFrame(rows)
     df = df[df["代號"].map(is_stock)].drop_duplicates("代號").set_index("代號")
@@ -107,6 +116,7 @@ def fetch_day(d):
         for r in j["tables"][0]["data"]:
             fi[r[0].strip()] = (num(r[10]), num(r[13]))     # 外資及陸資合計、投信
     except Exception as e:
+        complete = False
         print(f"   ⚠️ 上櫃法人 {D}：{e}")
     df["外資"] = [fi.get(c, (np.nan, np.nan))[0] for c in df.index]
     df["投信"] = [fi.get(c, (np.nan, np.nan))[1] for c in df.index]
@@ -145,8 +155,9 @@ def fetch_day(d):
         print(f"   ⚠️ 上櫃融資 {D}：{e}")
     df["融資餘額"] = [mg.get(c, (np.nan, np.nan))[0] for c in df.index]
     df["資使用率"] = [mg.get(c, (np.nan, np.nan))[1] for c in df.index]
-    with open(p, "wb") as f:
-        pickle.dump(df, f)
+    if complete:                           # 有缺資料就不存，下次再補抓
+        with open(p, "wb") as f:
+            pickle.dump(df, f)
     return df
 
 

@@ -42,7 +42,8 @@ jobs:
       - name: 寫入持股（存在 Secrets，不公開）
         env:
           HOLDINGS: ${{ secrets.HOLDINGS_CSV }}
-        run: printf '%s\n' "$HOLDINGS" > 持股.csv
+        run: |
+          if [ -n "$HOLDINGS" ]; then printf '%s\n' "$HOLDINGS" > 持股.csv; else rm -f 持股.csv; echo "沒有設定持股"; fi
       - name: 跑程式
         run: |
           mkdir -p out
